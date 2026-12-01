@@ -1,67 +1,64 @@
-# Election Outcome Prediction Using Socio-Economic and Demographic Data
+# Eledictor
 
-> “Democracy is the worst form of Government except for all those other forms that have been tried from time to time.”  
-> — *Winston Churchill*
+Can a country's socio-economic and demographic profile tell you which side of the political spectrum its government leans to? Eledictor builds a country-year dataset from 1965 to 2023 and trains regression models to predict a government's left/right score.
 
-## 📘 Overview
-This project explores whether **historical election data**, combined with **demographic** and **socio-economic indicators**, can be used to **predict election outcomes**.  
-Rather than delivering absolute forecasts, the goal is to **identify correlations, dependencies, and interpretable patterns** that can help explain voting behavior and inform future research.
+## Target
 
-## 🎯 Objectives
-1. **Data Collection & Preprocessing:**  
-   Gather and clean election, demographic, and economic data from multiple public datasets.  
-2. **Exploratory Analysis:**  
-   Identify relationships between socio-economic indicators and election outcomes.  
-3. **Model Development:**  
-   Train predictive models to estimate outcomes (e.g., ideological orientation of winning parties).  
-4. **Evaluation & Interpretation:**  
-   Assess model accuracy and highlight key influencing factors.  
-5. **Insight Delivery:**  
-   Build a transparent, data-driven framework for understanding global electoral trends.
+The target comes from the [Comparative Political Data Set (CPDS)](https://cpds-data.org/): the cabinet share of left and right parties, combined into a single score in [-1, 1].
 
-## 📊 Data Strategy
-Due to limited data availability for some regions, the project primarily uses **Europe & USA** as a baseline and complements it with additional datasets from other continents when available.
+```
+political_score = gov_right / 100 - gov_left / 100
+```
 
-### **Main Sources**
-- [Comparative Political Data Set (CPDS)](https://cpds-data.org/data/)
-- [National Elections Database](https://www.nationalelectionsdatabase.com)
-- [UNdata](https://data.un.org/Data.aspx?d=POP&f=tableCode%3A22)
-- [World Bank GDP per capita](https://data.worldbank.org/indicator/NY.GDP.PCAP.CD)
-- [IMF Government Debt (% of GDP)](https://www.imf.org/external/datamapper/GG_DEBT_GDP@GDD/SWE)
-- [Income Inequality (Gini Coefficient)](https://ourworldindata.org/grapher/economic-inequality-gini-index)
-- [World Bank Gini Index](https://data.worldbank.org/indicator/SI.POV.GINI)
-- [World Bank Unemployment Rate](https://data.worldbank.org/indicator/SL.UEM.TOTL.NE.ZS)
-- [Trading Economics Unemployment Data (2024–2025)](https://tradingeconomics.com/country-list/unemployment-rate?continent=world)
-- [World Bank Literacy Rate](https://data.worldbank.org/indicator/SE.ADT.LITR.ZS)
+CPDS mostly covers OECD and EU countries, so out of 12,892 country-year rows, 1,807 carry a label.
 
-### **Data Integration**
-- Harmonized using **ISO country codes**  
-- Aligned by year and region  
-- Missing values filled using **regional means**  
-- Outliers and duplicates handled via preprocessing scripts  
+## Pipeline
 
-## 🧮 Prediction Task
-Regression problem predicting **ideological position of the winning party** on a `[-1, 1]` scale.  
+1. **Collection**: World Bank (GDP per capita, Gini, unemployment, literacy), Our World in Data (Gini), IMF (government debt), and UN population by age, scraped from the UN Data Portal API (`scripts/scraper.py`).
+2. **Merging and imputation**: join on ISO code and year, per-country linear interpolation, forward fill, regional means.
+3. **Feature engineering**: age-structure rates, youth bulge, population aging, mean age, growth rate, 5-year percentage changes, previous year's score.
+4. **Exploration**: correlation analysis, IQR outlier audit, log transforms, regional trends, PCA (8 components keep 77.4% of the variance), DBSCAN and HDBSCAN clustering with t-SNE.
+5. **Modelling**: Ridge, decision tree and XGBoost, tuned with `GridSearchCV`. Years up to 2022 are used for training and testing, later years are held out.
 
-### Sources for Ideology:
-- [Manifesto Project (MARPOR)](https://manifesto-project.wzb.eu/)
-- [ParlGov](https://www.parlgov.org/)
-- [CPDS](https://cpds-data.org/data/)
+## Results
 
-## ⚖️ Ethical & Legal Considerations
-- Public, aggregated data only  
-- Respect for website terms during scraping  
-- No privacy risks (GDPR-compliant)  
-- Biases identified and documented  
+| Model | Hold-out MSE | Hold-out MAE |
+|---|---|---|
+| Ridge | 0.415 | 0.495 |
+| Decision tree | 0.403 | 0.432 |
+| **XGBoost** | **0.299** | **0.403** |
 
-## 🧠 Research Question
-> Can we use historical election data and socio-economic indicators to predict election outcomes?
+<p align="center">
+  <img src="results/top20_ridge_features_with_last_year_score.png" width="600" alt="Top 20 Ridge coefficients">
+</p>
 
-## 🛠️ Technologies
-Python, pandas, scikit-learn, matplotlib, seaborn, Jupyter Notebook
+Limitations: the hold-out set only covers the most recent years, and the train/test split inside the training period is random rather than temporal. A rolling time-based split is the natural next step.
 
-## 📁 Repository Structure
-data/, notebooks/, scripts/, models/, results/, README.md
+## Repository layout
 
-## 🧾 License
-Open License — Attribution Required (similar to CC BY 4.0 / MIT with attribution clause)  
+```
+data/
+  raw/                  source datasets (CPDS, World Bank, IMF, ...)
+  *.pkl                 intermediate datasets
+notebooks/
+  data.ipynb            collection, merging, imputation, features, EDA, PCA, clustering
+  modelling.ipynb       Ridge, decision tree, XGBoost
+scripts/
+  scraper.py            UN Data Portal scraper
+  process_countries_data.py
+results/                figures
+```
+
+## Running it
+
+```bash
+pip install pandas numpy scikit-learn xgboost hdbscan matplotlib seaborn requests jupyter
+export UNDATA_TOKEN=...   # only needed to re-run the UN scraping cell
+jupyter notebook notebooks/data.ipynb
+```
+
+Run `data.ipynb` first, then `modelling.ipynb`.
+
+## Authors
+
+[Denys Shcherba](https://github.com/sstrigidae) (data collection, feature engineering, PCA and clustering, modelling) and Irina Kozak (imputation, Gini data, final EDA).
